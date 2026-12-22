@@ -1,162 +1,114 @@
 import os, tempfile, secrets, io
-from openpyxl import Workbook, load_workbook
+from pathlib import Path
 
 tmp = tempfile.TemporaryDirectory()
-os.environ["DATABASE_URL"] = os.getenv(
-    "EMPTY_TEST_DATABASE_URL", "sqlite:///" + tmp.name + "/test.db"
+os.environ.update(
+    SECRET_KEY=secrets.token_hex(),
+    ADMIN_PASSWORD=secrets.token_hex(),
+    DATABASE_URL=os.getenv("TEST_DATABASE_URL", "sqlite:///" + tmp.name + "/test.db"),
 )
-from app import app, init, headers
+from app import app, init, load_workbook
 
-pwd = secrets.token_urlsafe(18)
 app.testing = True
-init(pwd)
+init()
+c = app.test_client()
+pw = os.environ["ADMIN_PASSWORD"]
 
 
-class Client:
-    def __init__(self, name):
-        self.c = app.test_client()
-        self.h = {"X-Tower": "1"}
-        self.d = self.post("login", name=name, password=pwd)
-        self.h["X-CSRF"] = self.d["csrf"]
-
-    def post(self, op, expected=200, **p):
-        if hasattr(self, "d"):
-            p.setdefault("rev", self.d["rev"])
-        r = self.c.post(
-            "/api/" + op,
-            headers=self.h,
-            **({"data": p} if "file" in p else {"json": p})
+def post(op, ok=200, file=None, **p):
+    t = c.get("/api/session").json["token"]
+    r = c.post(
+        "/api/" + op,
+        headers={"X-CSRF": t},
+        **(
+            dict(json=p)
+            if file is None
+            else dict(data={"file": (io.BytesIO(file), "test.xlsx")})
         )
-        assert r.status_code == expected, (op, p.keys(), r.status_code, r.json)
-        if op == "xlsx":
-            return r.data
-        if expected == 200 and op not in ["login", "view", "preview"]:
-            self.refresh()
-        return r.json
-
-    def refresh(self):
-        self.d = self.post("view")
+    )
+    assert r.status_code == ok, (op, r.status_code, r.data[:250])
+    return r.json if r.is_json else r.data
 
 
-a = Client("admin")
-assert not a.d["area"], "Use a disposable empty database"
-for op, n in [
-    ("area", "South"),
-    ("supplier", "Yamaha"),
-    ("color", "Black"),
-    ("warehouse", "Greatwall"),
-    ("week", "2026-12-14"),
-    ("week", "2026-12-21"),
+def data():
+    return c.get("/api/data").json
+
+
+def login(n):
+    post("login", name=n, password=pw)
+
+
+login("admin")
+assert c.post("/api/week", json={}).status_code == 403
+for i in [1, 2]:
+    post("week", name="W" + str(i), start_date="2026-12-0" + str(1 + 7 * (i - 1)))
+post("master", table="areas", name="South")
+post("master", table="colors", name="Blue")
+wb = load_workbook(io.BytesIO(c.get("/api/template").data))
+for b, m, n in [
+    ("Koronadal", "NMAX", 20),
+    ("General Santos", "Mio Gear", 15),
+    ("Tacurong", "Sniper 155", 10),
 ]:
-    a.post(op, name=n)
-rows = []
-for i, (b, m, n) in enumerate(
-    zip(
-        ["Koronadal", "General Santos", "Tacurong"],
-        ["NMAX", "Mio Gear", "Sniper 155"],
-        [20, 15, 10],
-    ),
-    1,
-):
-    a.post("branch", name=b, area=1)
-    a.post("bike", name=m, supplier=1, code="M" + str(i))
-    rows.append(["2026-12-14", b, "South", m, "M" + str(i), "Black", n, ""])
-
-
-def file():
-    wb = Workbook()
-    s = wb.active
-    s.append(headers)
-    for r in rows:
-        s.append(r)
-    f = io.BytesIO()
-    wb.save(f)
-    f.seek(0)
-    return (f, "plan.xlsx")
-
-
-assert len(a.post("preview", file=file(), warehouse=1)["preview"]) == 3
-a.post("import", file=file(), warehouse=1)
-a.post("import", 400, file=file(), warehouse=1)
-for i, n in [(2, "wh"), (3, "branch")]:
-    a.post("user", name=n, password=pwd, role=i, active=1, branch=1)
-w = Client("wh")
-b = Client("branch")
-assert not w.d["rows"] and not b.d["rows"]
-for i in (1, 2, 3):
-    a.post("approve", id=i)
-w.refresh()
-b.refresh()
-assert len(b.d["rows"]) == 1 and "logs" not in b.d and len(w.d["rows"]) == 3
-b.post("delivery", 403, id=2)
-w.post("forward", 403)
-w.post("save", 403, id=1)
-assert a.c.post("/api/view").status_code == 400
-
-
-def move(i, s, r, status, dr, expected=200):
-    w.post(
-        "delivery",
-        expected,
-        id=i,
-        sent=s,
-        received=r,
-        status=status,
-        dr=dr,
-        dispatch="2026-12-15" if s else "",
-        actual="2026-12-16" if r else "",
+    post("master", table="branches", name=b, area="South")
+    post("master", table="models", name=m, code=m)
+    wb.active.append(["W1", b, "South", m, m, "Blue", n, ""])
+buf = io.BytesIO()
+wb.save(buf)
+file = buf.getvalue()
+assert len(post("preview", file=file)["records"]) == 3
+post("import", file=file)
+assert len(post("import", file=file)["errors"]) == 3
+for role in ["Warehouse", "Branch"]:
+    post("user", role=role, name=role, branch="Koronadal", password=pw, active=1)
+for a in data()["allocations"]:
+    post("approve", id=a["id"], updated=a["updated"])
+login("Warehouse")
+post("forward", 403)
+for a in data()["allocations"]:
+    n = {20: 15, 15: 10, 10: 8}[a["qty"]]
+    p = dict(
+        id=a["id"],
+        updated=a["updated"],
+        dispatch=n,
+        delivered=n,
+        dr="D1",
         provider="Fleet",
+        dispatch_date="2026-12-01",
+        actual="2026-12-02",
+        status="Delivered",
     )
-
-
-move(1, 21, 0, "Dispatched", "1", 400)
-move(1, 10, 0, "Dispatched", "1")
-f = dict(
-    week=1,
-    destination=2,
-    items={str(i): dict(qty=q) for i, q in enumerate([5, 5, 2], 1)},
-)
-a.post("forward", 400, **f)
-a.refresh()
-a.post("forward", 400, **f)
-move(1, 0, 10, "Partially Delivered", "1")
-for i, n in enumerate([5, 10, 8], 1):
-    move(i, n, n, "Partially Delivered", "DR" + str(i))
-a.refresh()
-assert [r["remaining"] for r in a.d["rows"]] == [5, 5, 2]
-f["items"]["3"]["qty"] = 1
-a.post("forward", 400, **f)
-a.refresh()
-assert not a.d["carry"]
-f["items"]["3"]["qty"] = 2
-a.post("forward", **f)
-a.post("forward", 400, **f)
-for i, n in enumerate([10, 5, 8], 4):
-    a.post(
-        "save", id=next(r["id"] for r in a.d["rows"] if r["origin"] == i - 3), fresh=n
+    post("delivery", 400, **dict(p, dispatch=30))
+    post("delivery", **p)
+    post("delivery", 400, **p)
+login("Branch")
+assert len(data()["allocations"]) == len(data()["deliveries"]) == 1
+post("delivery", 403)
+login("admin")
+a = data()["allocations"]
+assert sum(x["remaining"] for x in a) == 12
+for fmt in ["pdf", "xlsx", "csv"]:
+    assert post(
+        "export",
+        format=fmt,
+        source="allocations",
+        fields=["branch", "total"],
+        ids=[x["id"] for x in a],
     )
-assert [r["total"] for r in sorted(a.d["rows"][3:], key=lambda x: x["origin"])] == [
-    15,
-    10,
-    10,
-]
-w.refresh()
-move(1, 1, 1, "Partially Delivered", "late", 400)
-b.refresh()
-assert len(b.d["rows"]) == 1 and len(b.d["rows"][0]["history"]) == 3
-assert (
-    load_workbook(io.BytesIO(b.post("xlsx", rows=[headers]))).active["A1"].value
-    == "Week"
+p = dict(
+    source="W1",
+    destination="W2",
+    lines={x["id"]: dict(updated=x["updated"], amount=x["remaining"]) for x in a},
 )
-print("PASS", os.environ["DATABASE_URL"].split(":")[0])
-a.post("week", name="2026-12-28")
-for r in a.d["rows"][3:]:
-    a.post("approve", id=r["id"])
-targets = {
-    str(r["id"]): dict(qty=1, reason="Revised branch demand") for r in a.d["rows"][3:]
-}
-a.post("forward", week=2, destination=3, items=targets)
-assert sum(r["previous"] for r in a.d["rows"] if r["week"] == 3) == 3
-a.post("save", 400, id=1, fresh=100, reason="Closed")
-assert len(a.d["carry"]) == 6
-print("PASS partial forward and closed lock")
+post("forward", **p)
+post("forward", 400, **p)
+for x in data()["allocations"]:
+    if x["week"] == "W2":
+        post(
+            "edit",
+            id=x["id"],
+            updated=x["updated"],
+            qty={"NMAX": 10, "Mio Gear": 5, "Sniper 155": 8}[x["code"]],
+        )
+assert sum(x["total"] for x in data()["allocations"] if x["week"] == "W2") == 35
+print("Workflow passed")

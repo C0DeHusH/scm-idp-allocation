@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>SCM | Allocation & Delivery</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 14px/1.5 system-ui;
+      --bg: #edf3fa;
+      --card: white;
+      --ink: #112947;
+      --line: #dae4ee;
+      --dim: #506885;
+      --blue: #1964cf;
+    }
+    body.dark {
+      --bg: #030b18;
+      --card: #091a30;
+      --line: #203d60;
+      --ink: #eef6ff;
+      --dim: #a4bdd8;
+      --blue: #367ce4;
+    }
+    aside {
+      position: fixed;
+      inset: 0 auto 0 0;
+      background: #081c36;
+      width: 218px;
+      color: white;
+      padding: 22px 14px;
+      overflow: auto;
+    }
+    img {
+      width: 178px;
+      background: white;
+      padding: 6px;
+      border-radius: 7px;
+    }
+    main {
+      margin-left: 218px;
+      padding: 24px 3%;
+      min-width: 0;
+    }
+    header,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+      margin-bottom: 18px;
+    }
+    button,
+    input,
+    select,
+    a {
+      font: inherit;
+      color: inherit;
+      background: var(--card);
+      border: 1px solid var(--line);
+      padding: 8px 11px;
+      border-radius: 8px;
+      max-width: 100%;
+    }
+    button,
+    a {
+      cursor: pointer;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    button:hover,
+    a:hover {
+      border-color: #4196ff;
+    }
+    aside button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      background: none;
+      border: 0;
+      color: #b5cce7;
+      margin: 4px 0;
+      padding: 11px;
+    }
+    aside button:hover {
+      background: #17385c;
+    }
+    .primary,
+    aside .primary {
+      background: var(--blue);
+      color: white;
+      border-color: transparent;
+    }
+    small,
+    label {
+      color: var(--dim);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    aside small {
+      display: block;
+      color: #f5bd4c;
+      letter-spacing: 1.6px;
+      margin: 26px 10px 12px;
+    }
+    h1,
+    h3,
+    p {
+      margin: 0 0 12px;
+    }
+    h1 {
+      font-size: 26px;
+      letter-spacing: -0.8px;
+    }
+    .box,
+    dialog {
+      background: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 18px;
+      margin: 0 0 15px;
+      box-shadow: 0 4px 16px #06234706;
+    }
+    dialog {
+      margin: auto;
+      width: 640px;
+      max-height: 90vh;
+    }
+    dialog::backdrop {
+      background: #01122699;
+    }
+    .grid,
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .cards {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      margin-bottom: 15px;
+    }
+    .cards .box {
+      margin: 0;
+    }
+    .cards b {
+      display: block;
+      font-size: 26px;
+    }
+    label > * {
+      display: block;
+      width: 100%;
+      font-size: 14px;
+      color: var(--ink);
+    }
+    .scroll {
+      overflow: auto;
+      max-height: 60vh;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    td,
+    th {
+      padding: 10px;
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+      max-width: 420px;
+      overflow: auto;
+    }
+    th {
+      background: var(--bg);
+      position: sticky;
+      top: 0;
+      cursor: pointer;
+    }
+    tr:hover {
+      background: var(--bg);
+    }
+    .bar {
+      height: 7px;
+      background: var(--bg);
+      margin: 5px 0 12px;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .bar i {
+      display: inline-block;
+      vertical-align: top;
+      height: 100%;
+    }
+    .plot {
+      max-height: 245px;
+      overflow: auto;
+    }
+    .pill {
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-weight: 600;
+    }
+    .hide aside {
+      display: none;
+    }
+    .hide main {
+      margin: 0;
+    }
+    form {
+      display: grid;
+      gap: 12px;
+    }
+    #login {
+      max-width: 400px;
+      margin: 12vh auto;
+      padding: 34px;
+    }
+    .row input,
+    .row select {
+      max-width: 180px;
+    }
+    details {
+      margin: 10px 0;
+    }
+    summary {
+      cursor: pointer;
+    }
+    input[type="checkbox"] {
+      display: inline;
+      width: auto;
+    }
+    @media (max-width: 900px) {
+      aside {
+        position: static;
+        width: 100%;
+        padding: 10px;
+      }
+      aside button {
+        display: inline;
+        width: auto;
+        font-size: 12px;
+        padding: 7px;
+      }
+      aside small,
+      aside img {
+        display: none;
+      }
+      main {
+        margin: 0;
+        padding: 14px;
+      }
+      .cards {
+        grid-template-columns: 1fr 1fr;
+      }
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    @media print {
+      aside,
+      header button,
+      .tools,
+      dialog {
+        display: none;
+      }
+      main {
+        margin: 0;
+      }
+      .scroll,
+      .plot {
+        max-height: none;
+        overflow: visible;
+      }
+      table {
+        white-space: normal;
+        font-size: 9px;
+      }
+      td,
+      th {
+        padding: 3px;
+      }
+    }
+  </style>
+  <body>
+    <div id="root"></div>
+    <dialog id="modal"></dialog>
+    <script src="/static/main.js"></script>
+  </body>
+</html>
