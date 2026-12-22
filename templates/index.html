@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MC Allocations · MUTI</title><link rel="stylesheet" href="/static/style.css">
+{% macro hidden() %}<input type="hidden" name="csrf" value="{{session.csrf}}">{% if not login %}<input type="hidden" name="token" value="{{uid(16)}}"><input type="hidden" name="q" value="{{q}}"><input type="hidden" name="filter" value="{{branch}}">{% endif %}{% endmacro %}
+<body><header><strong>◈ &nbsp; MUTI &nbsp; / &nbsp; SCM</strong> Motorcycle distribution
+{% if not login %}<form method="post" action="/logout">{{hidden()}}{{g.user.name}} · {{role}} <button>Sign out</button></form>{% endif %}</header>
+<main>{% for m in get_flashed_messages() %}<p class="notice">{{m}}</p>{% endfor %}
+{% if login %}<section class="login"><small>WAREHOUSE & LOGISTICS</small><h1>MC allocations</h1><form method="post">{{hidden()}}<label>Username<input name="name" required autocomplete="username"></label><label>Password<input type="password" name="password" required autocomplete="current-password"></label><button>Sign in →</button></form></section>
+{% else %}
+<small>{{branch or 'ALL DESTINATIONS'}} &nbsp; / &nbsp; {{start.strftime('%d %b %Y')}} · {{'CURRENT WEEK' if current else 'HISTORY'}}</small>
+<h1>Weekly allocations</h1>
+<form><label>Week containing <input type="date" name="week" value="{{start}}"></label>
+{% if role!='Branch' %}<select aria-label="Destination" name="branch"><option value="">All destinations</option>{% for b in branches %}<option {{'selected' if b==branch}}>{{b}}</option>{% endfor %}</select>{% endif %}
+<input name="q" placeholder="Search model, ID or STS" value="{{q}}"><button>Apply</button><a href="/">Reset</a></form>
+{% set labels=['Opening','New plan','Cancelled','Dispatched','To forward','In transit','Delivered'] %}
+<div class="cards">{% for label in labels %}<article>{{label}}<b>{{totals[loop.index0]}}</b></article>{% endfor %}</div>
+<p>To forward = opening + new plan − cancelled − dispatched. In transit includes earlier dispatches awaiting confirmation. Delivered counts this week only.</p>
+{% if role=='Admin' and current %}
+<details><summary>＋ New allocation</summary><form action="/update" method="post">{{hidden()}}<input name="branch" list="dest" placeholder="Destination" required><datalist id="dest">{% for b in branches %}<option>{{b}}</option>{% endfor %}</datalist><input name="source" placeholder="Source warehouse" required><input name="brand" placeholder="Brand"><input name="model" placeholder="Model" required><input name="units" type="number" min="1" placeholder="Units" required><input name="note" placeholder="Color / request"><button name="action" value="Plan">Allocate</button></form></details>
+<details><summary>Manage access</summary>
+<form action="/update" method="post">{{hidden()}}<input name="name" placeholder="Unique username" required><input name="password" type="password" autocomplete="new-password" minlength="14" placeholder="14+ character password" required><select name="role"><option>Branch</option><option>Logistics</option><option>Admin</option></select><select name="branch"><option value="">Select for branch role</option>{% for b in branches %}<option>{{b}}</option>{% endfor %}</select><button name="action" value="Account">Create user</button></form>
+{% for u in users %}<form method="post" action="/update">{{hidden()}} {{u.name}} · {{u.role}} {{u.branch}}{% if u.name!='admin' %}<input type="hidden" name="name" value="{{u.name}}"><button name="action" value="Disable">Revoke access</button>{% endif %}</form>{% endfor %}</details>
+{% if not branches %}<details><summary>Import December Week 4 snapshot</summary><p>Use Private_W4.json once on an empty database. Confirm that the snapshot still applies.</p><form method="post" action="/update" enctype="multipart/form-data">{{hidden()}}<input type="file" name="file" required accept=".json"><button name="action" value="Import">Import 426 lines</button></form></details>{% endif %}
+{% endif %}
+<h2>{{lines|length}} allocation lines</h2>
+<div class="scroll"><table><thead><tr><th>Line / model</th><th>Destination</th>{% for label in labels %}<th>{{label}}</th>{% endfor %}<th>Status</th></tr></thead>
+{% for o,ev,status,nums in lines %}<tbody><tr><td><strong>#{{o.id}} · {{o.model}}</strong><br>{{o.brand}} · {{o.source}}</td><td>{{o.branch}}</td>{% for n in nums %}<td>{{n}}</td>{% endfor %}<td><span class="{{status.split()[0]}}">{{status}}</span></td></tr>
+<tr><td colspan="10"><details><summary>History {{'& update' if current and role!='Branch'}} · {{ev[-1].ref|truncate(70)}}</summary><p>{{o.origin or ''}} {{o.note}}</p>
+{% for e in ev %}<p>{{e.stamp[:16]|replace('T',' ')}} · {{e.kind}} {{e.n or ''}} · {{e.ref}} {% if role!='Branch' %} · {{e.actor}}{% endif %}</p>{% endfor %}
+{% if current and role!='Branch' %}<form method="post" action="/update">{{hidden()}}<input type="hidden" name="id" value="{{o.id}}"><input type="hidden" name="version" value="{{ev[-1].id}}">
+<select name="action">{% for a in (['Add','Cancel'] if role=='Admin' else ['Preparing','Dispatch','Delivered','Delay']) %}<option>{{a}}</option>{% endfor %}</select><input type="number" name="units" min="1" placeholder="Units moved"><input required maxlength="500" name="ref" placeholder="{{'Approval / reason' if role=='Admin' else 'STS, proof or status note'}}"><button>Save update</button></form>{% endif %}</details></td></tr></tbody>{% else %}<tr><td colspan="10">No allocations match this view.</td></tr>{% endfor %}</table></div>
+{% endif %}</main></body></html>
