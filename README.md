@@ -1,41 +1,48 @@
-# MUTI | MC allocation portal
+# SCM Control Tower
+Weekly motorcycle allocation, dispatch and branch delivery. Python 3.12, Flask, SQLAlchemy, PostgreSQL or local SQLite. Frontend scripts and licenses are bundled. No Node build needed.
 
-Python 3.12, Flask, Gunicorn and SQLite. One shared installation for all destinations. All users need HTTPS access to the same server. GitHub stores the source and runs the checks. The included Render Blueprint runs the Python server with a persistent disk. GitHub Pages cannot run this application.
+## Start locally
+Extract the archive. Open a terminal in the folder containing app.py. Install Python 3.12 and run the following commands on Windows.
 
-## Deploy from GitHub
+    py -3.12 -m venv .venv
+    .venv\Scripts\python -m pip install -r requirements.txt
+    .venv\Scripts\python app.py init
+    .venv\Scripts\python app.py
 
-1. Extract the ZIP. Create an empty private GitHub repository. Upload the extracted project contents with app.py, Dockerfile and render.yaml at repository root. Include the hidden .github directory and ignore files. Keep the private JSON, spreadsheets, passwords and database off GitHub.
-2. In Render, connect the GitHub account, create a Blueprint from the repository and review render.yaml. This configuration uses a paid web service and a 1 GB persistent disk. Review charges before deploying. Keep a single instance with the disk mounted at /data. Do not set LOCAL in production.
-3. Supply ADMIN_PASSWORD with a unique random password of at least 14 characters. Save it in the company password manager. SECRET_KEY is generated automatically. After deployment open the service HTTPS URL and sign in as admin. Use separate named accounts for daily work.
-4. Before issuing access, check that /data/portal.db persists across a restart. Configure regular separate encrypted backups using SQLite's backup API, restrict access to the database and test a restore on an isolated copy. Review the host's access controls, logs and recovery arrangements with MIS. Prefer a company access gateway with MFA. This application uses local passwords and has no built-in MFA or email recovery.
-5. On an empty database choose either the private snapshot import or a fresh allocation. Test with a separate database if you intend to import. Share the HTTPS URL and each account privately. Check GitHub Actions after pushing.
+On macOS or Linux use the following.
 
-## First use
+    python3.12 -m venv .venv
+    source .venv/bin/activate
+    python -m pip install -r requirements.txt
+    python app.py init
+    python app.py
 
-- Admin can import the supplied Private_W4.json once. It contains 426 lines across 49 destination names from DISTRI DEC 4TH WEEK in alloc.xlsx. The 1,068 units are treated as the starting plan on 21 December 2026. Two units with an Actual Transfer are recorded as dispatched, leaving 1,066 pending. Both share STS MMBL/INT/01479 with a source delivery date of 17 December. Confirm receipt before logging Delivered. Original dates appear in history. Earlier weekly snapshots are excluded to avoid duplicates. Check missing prior orders, branch spelling and changes since export before relying on these figures. The importer is specific to this snapshot. Only upload the trusted file.
-- For a fresh start select New allocation. Use a consistent destination name, warehouse, brand, model, quantity and note. Select Reset after adding an order outside the current filters.
-- Under Manage access create a unique username with a 14+ character password. Select Branch and the exact destination, or Logistics for all destinations, or Admin for planning and account management. Destinations come from existing allocations. Use a named account per employee. Revoke access immediately when needed. To replace a password revoke and recreate the account for the same employee. The bootstrap admin cannot be revoked in the web UI. Changing ADMIN_PASSWORD after initialization does not reset it.
-- Branch users have read-only access to their assigned destination. Search by model, reference or line ID. Select a date to view its Monday–Sunday week in Philippine time. Totals follow filters. Scroll horizontally on small screens. Expand History to see notes. All notes are visible to that destination.
-- Admin can Add units or Cancel outstanding units with a reason. For an incorrect destination cancel the unsent quantity and create a corrected line. Never copy pending rows to the next week.
-- Logistics records Preparing or Delay with a note, Dispatch with units and STS, and Delivered with units and receipt reference. Enter incremental quantities only. Dispatch reduces pending immediately. Delivery reduces in-transit only. Preparing and Delay do not move units. Check numeric columns for split shipments. The system checks quantities per line, not individual engine numbers or matching STS references. Review before saving. Posted movements have no web undo. Escalate incorrect dispatches or receipts to MIS for controlled reconciliation.
-- Opening equals prior pending. To forward equals opening plus new plans and additions less cancellations and dispatches. In transit carries separately. No weekly job is needed. Closed lines remain in their last active week. Entries post at server time with no backdating. If another person saves first, refresh and review before resubmitting.
+Choose an initial password of 12–128 characters at the hidden prompt. Open http://127.0.0.1:5000 and sign in as admin. No default password or sample business records ship with the app. The development server binds locally. SQLite uses local.db. Without a fixed SECRET_KEY local sessions expire at restart. Use Refresh to reload changes by other operators. After a stale-data warning, close the form and refresh before retrying.
 
-## Local trial on a trusted computer
+## First planning cycle
+1. Under Master data create area then branch, supplier then motorcycle model with code, color and warehouse. Names must be unique within each list. Use distinct model names for variants. Referenced allocation masters are locked to protect history.
+2. Create warehouse and branch accounts under User management. Assign exactly one branch to each branch account. Choose the matching role. Accounts can be disabled or have their password reset. Usernames are permanent. Changes revoke existing sessions on the next request.
+3. Under Weekly allocation create two consecutive non-overlapping seven-day periods. Use the same weekday for each start. Create draft lines manually or download the Excel template. For import use one warehouse per file, week start YYYY-MM-DD, exact master names and code as text, positive whole units and optional remarks. Up to 1,000 rows and 3.5 MB per request. Preview, correct any errors and confirm. A duplicate week/branch/model/color rejects the batch including duplicates across warehouses.
+4. Approve under Allocation management. Only approved records appear to warehouse and branch accounts. Existing drafts can receive balances. Keep next-week lines in draft until closing the prior week. For an existing carried line edit its new allocation separately. Approved new quantities require a reason to change and cannot fall below dispatched commitments after adding prior balance.
+5. Use Delivery monitoring → Update. Enter increments, never cumulative amounts. For a dispatch enter a new DR per line, provider and dispatch date. Enter zero received and choose Dispatched. For later receipts enter zero dispatched, the same DR, actual date and units received now. Use Partially Delivered until complete. For a status-only event enter two zeroes. All events remain in History. A cancellation does not release an allocation. Delay is a manual status. Confirm DR quantities carefully. Posted movements have no reversal screen.
+6. Under Carry-forward select the source and the following week. Resolve in-transit shipments, approve or remove independent drafts and review each outstanding line. The oldest populated open period must close first. A reduction, including zero, requires a reason. Unforwarded units stay visible in historical remaining and expire from the next plan. Confirm once. The destination must remain a draft, even when its new units were already entered. Close is final. Use a documented open-week adjustment for subsequent planning corrections. Never edit closed records directly.
+7. Filter Dashboard by week for current commitments. Available = previous + new. Remaining = available − received. Pending and delayed cards count open lines. Completion uses total received divided by total available. Multiweek totals count recurring commitments each week. Reports use allocation week, including for shipment events. Exports cover all filtered pages and visible columns. Branch views never receive other branches' rows. Dates are business dates. Audit timestamps are UTC.
 
-Use a separate working directory with Python 3.12. In PowerShell run the following. Enter a test password when prompted. Use localhost only.
+## PostgreSQL and migration
+The app reads the process environment directly. .env.example documents names and is not loaded automatically. Use a private shell or secret manager. Use a separate database for each environment. Set DATABASE_URL to a postgresql:// URL with TLS from your provider, including percent-encoded credentials. Prefer a provider pooler for serverless traffic. Generate SECRET_KEY with python -c "import secrets; print(secrets.token_hex(32))". For HTTPS outside Vercel set PRODUCTION=1. Never commit credentials.
 
-```powershell
-py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python -m unittest -v
-$env:LOCAL="1"
-$env:SECRET_KEY=(.venv\Scripts\python -c "import secrets;print(secrets.token_hex())")
-$env:ADMIN_PASSWORD=Read-Host "Local test password (14+ characters)"
-.venv\Scripts\python -m flask --app app run
-```
+For a fresh database run python app.py init once from a trusted workstation pointed at the intended database using a schema owner. This is the initial migration and role bootstrap. Repeating init creates missing tables but does not reset passwords or alter columns. Use a restricted runtime user with schema usage, table DML and sequence usage. Restrict updates/deletes on audit, movement and carry tables. Future schema changes require versioned ALTER migrations reviewed on a restored staging copy before release. Do not point init at unrelated existing tables.
 
-Open http://127.0.0.1:5000 and sign in as admin. Local data stays in portal.db. Never commit this file. For Linux use python3 -m venv .venv, activate it, install requirements and export the same variables. Run python -m unittest -v for the isolated workflow test.
+## GitHub and Vercel
+1. Run python test_flow.py in the virtual environment. It uses a temporary SQLite database. For PostgreSQL set EMPTY_TEST_DATABASE_URL to an empty disposable database accessible only to the test runner. The tests write data. Never use an operational database for tests.
+2. Initialize Git in the extracted folder, inspect git status, then commit the source, public folder and dotfiles. Push to a private GitHub repository. Keep databases, credentials and real reports out of Git.
+3. Import the repository in Vercel, select the folder containing app.py as root and Flask as framework. Leave build/output defaults. Python version is in .python-version. Assets are under public/static. Set DATABASE_URL and SECRET_KEY separately in Preview and Production. VERCEL triggers secure cookies and requires PostgreSQL and a secret of at least 32 characters. Run the initial migration outside the serverless process for each database.
+4. Deploy a protected preview first. Check build logs, static assets, login, session persistence, access with all three roles, draft, approval, import, split DR, duplicate close, export and audit. Verify another deployment retains records. Configure login rate limits, origin protection, HTTPS, monitoring and backups. Promote only after acceptance testing. No live deployment was performed.
+5. Enable managed daily backups and point-in-time recovery. Before schema releases take an encrypted off-site pg_dump -Fc snapshot. Restore with pg_restore into an isolated empty database, check row counts and validate source/target balances and DR totals before switching credentials. Rehearse recovery quarterly.
 
-## Release checklist
+## Verification and boundaries
+Local API workflow tested with SQLite and PostgreSQL 16. Browser smoke checks covered login, rendering all modules, creating a draft and downloading all three formats. No hosted load or Vercel build test. Global revision checks serialize writes to reject stale screens. The UI loads the full authorized history and paginates locally. Benchmark realistic data and concurrent users before rollout. Large datasets need server-side filtering, pagination and batch exports. Delivery document uploads are disabled. Permissions are fixed by role. Closed weeks cannot be reopened. The app does not integrate with Odoo.
 
-Verify the GitHub Docker build, deployment health, restart persistence and backup restoration. Verify each branch mapping using a test login before distribution. The app is designed for one server and modest concurrent use. Monitor database size and response time. Schedule dependency updates and access reviews.
+Reference documents
+- https://vercel.com/docs/frameworks/backend/flask
+- https://vercel.com/docs/functions/runtimes/python
