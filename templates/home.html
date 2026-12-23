@@ -1,0 +1,32 @@
+{% extends 'base.html' %}{% block content %}
+{% set a=request.args %}{% set role=g.user.role %}
+<div class="line"><div class="grow"><small>{{g.user.branch or 'ALL BRANCHES'}} &nbsp; / &nbsp; MOTORCYCLE UNITS</small><h1>Allocation Monitoring</h1></div>
+{% if role=='admin' %}
+{% for mode in ['Import Excel','Add allocation'] %}
+<button data-open="d{{loop.index}}" class="{{'gold' if loop.last}}">{{mode}}</button>
+<dialog id="d{{loop.index}}"><button class="close" aria-label="Close">×</button><h2>{{mode}}</h2>
+<form action="/add" method="post" enctype="multipart/form-data">{{token()}}
+<label>Unique batch reference<input required name="ref" placeholder="e.g. AL-2026-001" maxlength="50"></label>
+<label>Allocation date<input type="date" required name="day" value="{{today}}"></label>
+{% if loop.first %}<p><a href="/template">Download Excel template ↓</a></p>Use the first sheet. Each quantity becomes individual units. A rejected row cancels the entire import.
+<label>Excel workbook<input required type="file" accept=".xlsx" name="file"></label>
+{% else %}
+<label>Branch<select name="Branch" required><option value="">Select branch</option>{% for b in branches %}<option>{{b}}</option>{% endfor %}</select></label>
+<label>Model<input name="Model" list="models" required></label><datalist id="models">{% for m in models %}<option>{{m}}</option>{% endfor %}</datalist>
+<label>Class<input name="CLASS" placeholder="Class A"></label><label>Quantity<input name="Quantity" type="number" min="1" max="10000" required value="1"></label><label>Remarks<input name="Remarks"></label>
+{% endif %}<button class="gold">{{mode}}</button></form></dialog>
+{% endfor %}{% endif %}</div>
+<section><article>Matching units<b>{{total}}</b></article>{% for s in states %}<article class="s{{loop.index}}">{{s}}<b>{{counts.get(s,0)}}</b></article>{% endfor %}</section>
+<div class="panel"><form class="line filters">
+<label class="grow">Search<input type="search" name="q" value="{{a.get('q','')}}" placeholder="Model, batch, unit # or delivery note"></label>
+{% if role!='branch' %}<label>Branch<select name="branch"><option value="">All branches</option>{% for b in branches %}<option {{'selected' if a.branch==b}}>{{b}}</option>{% endfor %}</select></label>{% endif %}
+<label>Status<select name="status"><option value="">Any status</option>{% for s in states %}<option {{'selected' if a.status==s}}>{{s}}</option>{% endfor %}</select></label>
+{% for k in ['from','to'] %}<label>Allocated {{k}}<input type="date" name="{{k}}" value="{{a.get(k,'')}}"></label>{% endfor %}
+<button>Apply</button><a href="/">Reset</a></form>
+<div class="scroll"><table><thead><tr>{% for t in ['Unit / Batch','Allocated','Branch','Model / Class','Delivery status','Delivery note','Last update · PHT'] %}<th>{{t}}</th>{% endfor %}{% if role=='warehouse' %}<th>Action</th>{% endif %}</tr></thead>
+<tbody>{% for r in rows %}<tr><td><strong>#{{'%05d'|format(r.id)}}</strong><span>{{r.ref}}</span></td><td>{{r.day}}</td><td>{{r.branch}}</td><td><strong>{{r.model}}</strong><span>{{r.grade}} {{r.remarks}}</span></td><td><em class="s{{states.index(r.status)+1}}">{{r.status}}</em></td><td>{{r.note or '—'}}</td><td>{{r.updated[:16]}}{% if role!='branch' %}<span>{{r.actor}}</span>{% endif %}</td>
+{% if role=='warehouse' %}<td><button data-open="u{{r.id}}">Update</button><dialog id="u{{r.id}}"><button class="close" aria-label="Close">×</button><h2>Update unit #{{r.id}}</h2>{{r.model}} · {{r.branch}}<form action="/update?{{request.query_string.decode('ascii')}}" method="post">{{token()}}<input type="hidden" name="id" value="{{r.id}}"><input type="hidden" name="rev" value="{{r.rev}}">
+<label>Delivery status<select name="status">{% for s in states %}<option {{'selected' if r.status==s}}>{{s}}</option>{% endfor %}</select></label><label>Delivery note visible to branch<input name="note" maxlength="500" value="{{r.note}}" placeholder="Engine no., STS or delivery remarks"></label><button class="gold">Save update</button></form></dialog></td>{% endif %}</tr>
+{% else %}<tr><td colspan="8" class="empty">{{'No matching units. Try clearing the filters.' if a else 'No units allocated yet.'}}</td></tr>{% endfor %}</tbody></table></div>
+<form class="line footer">{% for k,v in a.items() if k in ['q','status','from','to'] or (k=='branch' and role!='branch') %}<input type="hidden" name="{{k}}" value="{{v}}">{% endfor %}<div class="grow">{{total}} unit{{'s' if total!=1}} · Page {{page}} of {{pages}}</div>{% if page>1 %}<button name="page" value="{{page-1}}">Previous</button>{% endif %}{% if page<pages %}<button name="page" value="{{page+1}}">Next</button>{% endif %}</form></div>
+{% endblock %}

@@ -1,46 +1,33 @@
-# Brilliant 4 SCM | Weekly allocation and delivery
+# MUTI Allocation Monitoring
 
-## Windows quick start
+This standalone Flask edition replaces the old dashboard interface. It uses the active branches and models from delivery_master.json and accepts the existing Delivery Allocation sheet. It starts empty with separate accounts. Original login credentials, historical transactions and Vercel Blob data are not migrated.
 
-1. Install Python 3.12 with the Windows Python launcher. Extract the entire ZIP to a writable folder.
-2. Double-click Start_Local.bat. The first installation requires internet access. Enter a new admin password twice in the console. Characters stay hidden while typing.
-3. Sign in as admin at http://127.0.0.1:5050. Keep the console open. Close with Ctrl+C. Subsequent sessions use the same local tower.db. Restarting signs everyone out.
+## Windows setup on one host
 
-On Linux or macOS run these commands from the extracted directory.
+Install Python 3.11 or later. Extract the ZIP and open PowerShell inside Allocation. Run each command below. Keep the generated secret private and reuse it when restarting.
 
-```sh
-python3.12 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python local.py
-```
+    python -m venv .venv
+    .\.venv\Scripts\python -m pip install -r requirements.txt
+    .\.venv\Scripts\python -c "import secrets,pathlib; pathlib.Path('.secret').open('x').write(secrets.token_hex(32))"
+    $env:SECRET_KEY = Get-Content .secret -Raw
+    .\.venv\Scripts\python -m flask --app app init
+    .\.venv\Scripts\python -m flask --app app account planner admin
+    .\.venv\Scripts\python -m flask --app app account dispatcher warehouse
+    .\.venv\Scripts\python -m flask --app app account banga branch --branch "MUTI BANGA"
+    .\.venv\Scripts\waitress-serve --listen=127.0.0.1:8080 app:app
 
-Local mode is for a single machine. The database starts empty. No reference dashboard passwords or transaction records are included.
+Enter a distinct password of at least 12 characters at each prompt. Visit http://127.0.0.1:8080 on the host. For restarts run only the Get-Content and waitress commands. Repeat account commands with unique usernames for staff. Reusing a username resets its password and role and invalidates earlier sessions. Check catalog.json for exact branch names. Add any missing branches in uppercase before creating accounts, then restart. Do not rename branches with existing records.
 
-## Set up and operate
+## Workflow
 
-1. In Master data create an area, its branches, models with unique codes, colors and optional warehouses and suppliers. Create adjacent seven-day periods with unique names such as 2026-W51. The selected start date determines the end date.
-2. In Users create Warehouse and Branch accounts. Assign each Branch account to one branch. Create a second Admin for password resets. Existing sessions expire when the account is changed.
-3. In Excel import download the template or use the included workbook. Keep row 1 intact. Enter one row per week, branch, model code and color. Match master data exactly. Store codes with leading zeros as Excel text. Enter only new whole units. Remarks may be blank. Preview, correct errors and confirm. Limit each workbook to 5,000 rows and under 4 MB. Existing rows are rejected. Edit existing carry-forward drafts in Weekly allocation or import new quantities before forwarding.
-4. In Weekly allocation select the week and approve each draft. Approved quantity changes require an admin reason. Only unapproved drafts without previous balances can be deleted.
-5. Warehouse staff use Delivery monitoring. Enter incremental dispatch and receipt quantities. A dispatch requires DR, transporter and dispatch date. For later receipts use the same DR, zero additional dispatch, original dispatch details and actual receipt date. Enter zero for both quantities on status-only updates. Cancellation does not reverse posted movements. Check quantities before posting. The shipment history is append-only.
-6. Carry-forward requires approved rows and zero in transit. Select consecutive periods. Review every row, reduce the proposed balance if necessary and explain each reduction. Confirm once. Source records lock permanently. Destination rows are drafts. Existing destination drafts retain their new quantities. Approved destination conflicts stop the whole operation. Approve destination rows after review.
-7. Select one week for operating totals. All-week views count each period separately. Report filters use allocation periods and current allocation status. Weekly delivery lists events for the selected allocation week. File exports include matching detail rows and selected columns across pages. Print covers the current page. Use Excel for full Unicode remarks.
+* Admin sees all units and adds a single model/branch batch or imports an XLSX file. Use Allocation.xlsx or download a fresh copy in Import Excel. Keep the first sheet headers. Model, Branch and whole Quantity are required. CLASS and Remarks are optional. Each submission requires a unique reference and allocation date. Reusing a reference is blocked. The same file with a different reference creates another batch. Limits are 5 MB, 10,000 rows and 10,000 units. A rejected row cancels the batch.
+* Warehouse sees all units. Search by batch or model and select Update beside the unit. Use Allocated, Preparing, In transit, Delivered or On hold. Put the engine number or STS in the branch-visible delivery note. Retain that identifier on later updates. Unit numbers are internal IDs assigned at import. The history table records each change, operator and Philippine time.
+* Branch sees only its assigned allocations. Search by ID, model, reference or delivery note. Combine with status and inclusive allocation dates. Counts reflect filters. Refresh to see changes.
 
-## PostgreSQL and Vercel staging
+## Shared operation
 
-Use a separate managed PostgreSQL database with TLS and a pooled connection URL. Use separate staging and production databases. Install requirements in a Python 3.12 environment. Set DATABASE_URL, SECRET_KEY and a temporary ADMIN_PASSWORD in the environment of a trusted terminal. Generate SECRET_KEY with python -c "import secrets; print(secrets.token_hex(32))". Use a random password of at least 12 characters. The example environment file is a checklist. The app reads process variables directly.
+Use one central instance for all users. For an internal rollout put the loopback service behind an HTTPS reverse proxy with login rate limiting, set HTTPS_ONLY=1 and back up monitor.sqlite using SQLite backup tools. Keep .secret and the database out of source control. Never serve the project directory as static files.
 
-Run python app.py once against the empty database to apply schema.sql and initialize admin. Remove ADMIN_PASSWORD afterward. This initial migration creates missing tables and indexes only. It does not transfer local SQLite records or upgrade existing column definitions. Run future versioned SQL changes on a restored staging copy first.
+For Vercel or multiple instances use a separate persistent PostgreSQL database. Set DATABASE_URL and SECRET_KEY in both the deployment and a trusted setup shell before running init and account commands against that database. Deploy app.py as the Flask entry point. Do not upload local secrets or SQLite files. Test this configuration in staging before rollout. PostgreSQL and hosting were not exercised in the local tests.
 
-Push the extracted project contents to a private GitHub repository. Keep app.py at the project root. Exclude credentials, local databases and virtual environments. Import the repository into Vercel with the Flask framework, set DATABASE_URL and SECRET_KEY as private environment variables, and create a preview. Use HTTPS. VERCEL enables secure cookies and requires PostgreSQL. Test login, branch isolation, Excel import, exports, concurrent submissions and week closure on staging before production. Never run local.py on the server.
-
-Enable encrypted daily backups and point-in-time recovery at the database provider. Before upgrades, restore a backup into a separate database and compare week counts, balances, shipment history and audit records. For local backups stop the server before copying tower.db.
-
-## Tests and limits
-
-Run python test_flow.py for a disposable SQLite test. To test PostgreSQL, set TEST_DATABASE_URL to a dedicated empty test database. The test writes example transactions and random credentials. Never point tests at production.
-
-The included test covers login, CSRF, workbook preview/import, duplicate checks, permissions, stale delivery submissions, over-dispatch, three export formats, closing and the 12-unit carry-forward into a 35-unit second week. Browser checks covered desktop navigation and mobile dashboard width. Windows launcher and Vercel deployment were not tested here.
-
-This pilot loads role-visible data into the browser and serializes business writes. Load-test realistic volumes before rollout. Master data is add-only. Roles have fixed permissions. Closed-week corrections, shipment reversals, file attachments and password recovery by email are not implemented. Delivery events double as the status history. Audit timestamps are UTC. Alerts use current records on refresh.
+Run python test_monitor.py with dependencies installed to check the local workflow in a temporary database.
