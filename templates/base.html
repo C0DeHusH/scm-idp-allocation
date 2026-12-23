@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Allocation Monitoring | MUTI</title><link rel="stylesheet" href="/static/style.css"><script defer src="/static/ui.js"></script>
 {% macro token() %}<input type="hidden" name="token" value="{{session.token}}">{% endmacro %}
 <body><header><strong>◆ MUTI</strong> SCM &nbsp; / &nbsp; Warehouse & Logistics
-{% if g.user %}<form action="/logout" method="post">{{token()}}{{g.user.username}} · {{g.user.role|title}} <button>Sign out</button></form>{% endif %}</header>
+{% if g.user %}<a href="/">Unit monitor</a><a href="/weekly">Weekly results</a>{% if g.user.role=="admin" %}<a href="/plan">Plan allocations</a>{% endif %}<form action="/logout" method="post">{{token()}}{{g.user.username}} · {{g.user.role|title}} <button>Sign out</button></form>{% endif %}</header>
 <main>{% for m in get_flashed_messages() %}<aside role="status">{{m}}</aside>{% endfor %}{% block content %}{% endblock %}</main></body></html>

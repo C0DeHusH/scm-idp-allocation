@@ -1,0 +1,7 @@
+{% extends 'base.html' %}{% block content %}
+<small>{{g.user.branch or 'All branches'}} / Delivery performance</small>
+<div class="line"><h1 class="grow">Weekly results</h1><form><input name="week" type="date" value="{{start}}" required> <button>View week</button></form><a href="?week={{start}}&export=1">↓ Excel</a></div>
+<p>Allocated {{start}} through {{last}} · Current delivery status · Due by allocation date + 7 calendar days</p>
+<section><article>On-time share<b>{{'%.1f%%'|format(100*totals[2]/totals[0]) if totals[0] else '—'}}</b>of all allocated units</article>{% for l in labels %}<article class="s{{loop.index}}">{{l}}<b>{{totals[loop.index0]}}</b></article>{% endfor %}</section>
+<div class="panel scroll"><table><tr><th>Branch</th><th>Model</th>{% for l in labels %}<th>{{l}}</th>{% endfor %}</tr>{% for k,v in groups.items() %}<tr><td>{{k[0]}}</td><td>{{k[1]}}</td>{% for x in v %}<td>{{x}}</td>{% endfor %}</tr>{% else %}<tr><td colspan="7" class="empty">No units allocated for this week.</td></tr>{% endfor %}</table></div>
+{% endblock %}

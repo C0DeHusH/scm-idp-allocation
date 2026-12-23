@@ -1,0 +1,23 @@
+{% extends 'base.html' %}{% block content %}
+<div class="line"><div class="grow"><small>SCM / Inventory distribution</small><h1>Weekly allocation</h1></div><a href="/sheet">↓ Excel template with sample rows</a> <a href="/plan">New plan</a></div>
+{% if p %}
+<h2>{{rec.ref}} · {{'Released' if rec.released else 'Draft'}}</h2>
+<p>{{p.settings}} · Prepared by {{rec.owner}} · {{p.created}} &nbsp; <a href="?id={{rec.ref}}&export=1">Export Excel</a></p>
+<section><article>Demand<b>{{p.lines|sum(attribute=10)}}</b></article><article>Suggested<b>{{p.lines|sum(attribute=11)}}</b></article><article>Unfilled at suggestion<b>{{p.lines|sum(attribute=10)-p.lines|sum(attribute=11)}}</b></article></section>
+<form method="post" action="/release">{{token()}}<input type="hidden" name="ref" value="{{rec.ref}}">
+<div class="panel scroll"><table><tr>{% for i in [2,1,0,3,9,4,5,6,7,8] %}<th>{{cols[i]}}</th>{% endfor %}<th>Need</th><th>Suggested</th><th>Final</th></tr>
+{% for r in p.lines %}<tr>{% for i in [2,1,0,3,9,4,5,6,7,8,10,11] %}<td>{{r[i]}}</td>{% endfor %}<td>{% if rec.released %}{{r[12]}}{% else %}<input type="number" min="0" max="{{r[10]}}" required name="{{loop.index0}}" value="{{r[11]}}">{% endif %}</td></tr>{% endfor %}</table></div>
+{% if rec.released %}<p>Released by {{p.actor}} · {{rec.released}} · {{p.reason}}</p>{% else %}
+<aside>Check stock against other batches before release. Release creates unit records dated Monday {{p.week}} and locks this plan. Rejected edits reset to suggestions.</aside>
+<div class="line"><input class="grow" name="reason" maxlength="400" placeholder="Reason for adjustments"><label><input type="checkbox" required> Stock verified</label><button class="gold">Release to warehouse</button></div>{% endif %}</form>
+{% else %}
+<form class="panel filters" method="post" enctype="multipart/form-data">{{token()}}
+<h2>1 &nbsp; Prepare demand</h2>
+<p>Replace the sample rows. Use one row per branch and model. Repeat the same free stock for each warehouse and model. Enter sales for the selected period and confirmed incoming units separately.</p>
+<div class="line"><label>Week containing<input type="date" name="week" value="{{week}}" required></label><label>Demand workbook<input type="file" name="file" accept=".xlsx" required></label></div>
+<h2>2 &nbsp; Set replenishment rules</h2>
+<div class="line">{% for key,title,v in [('days','Sales period · days',90),('A','A · target days',45),('B','B · target days',30),('C','C · target days',15),('reserve','Reserve per model / site',0)] %}<label>{{title}}<input name="{{key}}" type="number" min="{{0 if key=='reserve' else 1}}" max="{{10000 if key=='reserve' else 365}}" value="{{v}}" required></label>{% endfor %}</div>
+<p>Target stock is the higher of minimum stock and projected sales rounded up. On hand and incoming reduce need. Priority 1 goes first, then zero supply, class A to C, largest need and branch name.</p>
+<button class="gold">Calculate draft →</button></form>{% endif %}
+<h2>Plan register</h2><div class="panel scroll"><table><tr><th>Reference</th><th>Planner</th><th>Status</th></tr>{% for item in plans %}<tr><td><a href="?id={{item.ref}}">{{item.ref}}</a></td><td>{{item.owner}}</td><td>{{item.released or 'Draft'}}</td></tr>{% else %}<tr><td colspan="3">Your first draft will appear here.</td></tr>{% endfor %}</table></div>
+{% endblock %}

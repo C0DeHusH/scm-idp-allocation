@@ -37,6 +37,7 @@ def close(error):
 
 @app.cli.command('init')
 def init():
+    query("CREATE TABLE IF NOT EXISTS plans (ref TEXT PRIMARY KEY, owner TEXT, payload TEXT, released TEXT)")
     pk='SERIAL PRIMARY KEY' if url else 'INTEGER PRIMARY KEY'
     query('CREATE TABLE IF NOT EXISTS accounts (username TEXT PRIMARY KEY, password TEXT, role TEXT, branch TEXT, version TEXT)')
     query('CREATE TABLE IF NOT EXISTS batches (ref TEXT PRIMARY KEY, day TEXT, creator TEXT)')
@@ -68,7 +69,7 @@ def auth():
     if request.endpoint=='login':return
     g.user=query('SELECT * FROM accounts WHERE username=? AND version=?',session.get('user',''),session.get('version','')).fetchone()
     if not g.user:return redirect('/login')
-    if request.endpoint in ('add','template') and g.user['role']!='admin':abort(403)
+    if request.endpoint in ('add','template','plan','sheet','release') and g.user['role']!='admin':abort(403)
     if request.endpoint=='update' and g.user['role']!='warehouse':abort(403)
 
 @app.after_request
@@ -192,3 +193,155 @@ def update():
         flash('Unit #'+f['id']+' updated.')
     else:flash('This record changed. Review the latest status before retrying.')
     return redirect('/?'+request.query_string.decode('ascii'))
+
+from datetime import date
+columns='Warehouse|Model|Branch|Class|Free stock|On hand|Incoming|Sales|Minimum|Priority'.split('|')
+
+def monday(s):
+    d=date.fromisoformat(s or now()[:10])
+    return d-timedelta(days=d.weekday())
+
+def workbook(tables,name):
+    book=Workbook()
+    book.remove(book.active)
+    from openpyxl.styles import Font,PatternFill
+    for title,rows in tables.items():
+        ws=book.create_sheet(title)
+        for row in rows:
+            ws.append(row)
+            for cell in ws[ws.max_row]:
+                if cell.data_type=='f':cell.data_type='s'
+        for c in ws[1]:
+            c.font=Font(color='FFFFFF',bold=True)
+            c.fill=PatternFill('solid',fgColor='102F54')
+            ws.column_dimensions[c.column_letter].width=29
+        ws.freeze_panes='A2'
+        ws.auto_filter.ref=ws.dimensions
+    out=io.BytesIO()
+    book.save(out)
+    out.seek(0)
+    return send_file(out,download_name=name+'.xlsx',as_attachment=True)
+
+@app.get('/sheet')
+def sheet():
+    return workbook({'Demand':[columns,['Greatwall','ACCESS 125','MUTI TUPI','A',6,0,1,6,1,1],
+        ['Greatwall','ACCESS 125','MUTI BANGA','B',6,1,0,5,1,2]],
+        'Branches':[['Branch']]+[[x] for x in catalog['branches']],
+        'Models':[['Model']]+[[x] for x in catalog['models']]},'Weekly_input')
+
+def calculate(rows,days,targets,reserve):
+    pool={}
+    seen=set()
+    output=[]
+    for n,row in enumerate(rows,2):
+        if not any(x is not None for x in row):continue
+        if n>1001 or len(row)!=10:raise ValueError('Use ten columns and up to 1,000 demand lines.')
+        wh,m,b,c=[str(x or '').strip().upper() for x in row[:4]]
+        key=(wh,m)
+        if (not wh or len(wh)>60 or m not in catalog['models'] or b not in catalog['branches']
+            or c not in targets or (m,b) in seen or any(type(x)!=int or not 0<=x<=1000000 for x in row[4:]) or not 1<=row[-1]<=9):
+            raise ValueError(f'Row {n} — check catalog, class, whole quantities, priority and duplicate branch/model.')
+        seen.add((m,b))
+        stock,hand,incoming,sales,minimum,priority=row[4:]
+        if pool.setdefault(key,stock)!=stock:raise ValueError(f'Row {n} — conflicting free stock for this warehouse and model.')
+        need=max(0,max(minimum,(sales*targets[c]+days-1)//days)-hand-incoming)
+        output.append([wh,m,b,c,*row[4:],need])
+    if not output:raise ValueError('No demand lines.')
+    output.sort(key=lambda r:(r[9],r[5]+r[6]>0,r[3],-r[10],r[2]))
+    for r in output:
+        k=tuple(r[:2])
+        q=min(r[10],max(0,pool[k]-reserve))
+        pool[k]-=q
+        r.append(q)
+    return output
+
+@app.route('/plan',methods=['GET','POST'])
+def plan():
+    if request.method=='POST':
+        try:
+            f=request.form
+            week=str(monday(f['week']))
+            days,a,b,c,reserve=[int(f[x]) for x in ('days','A','B','C','reserve')]
+            if not all(1<=x<=365 for x in (days,a,b,c)) or not 0<=reserve<=10000:raise ValueError('Check day and reserve limits.')
+            file=request.files['file']
+            with zipfile.ZipFile(file) as z:
+                if sum(i.file_size for i in z.infolist())>25000000:raise ValueError('Workbook too large.')
+            ws=load_workbook(file,read_only=True).worksheets[0]
+            rows=ws.iter_rows(max_col=10,max_row=1002,values_only=True)
+            if list(next(rows))!=columns:raise ValueError('Use the weekly input template.')
+            lines=calculate(rows,days,dict(A=a,B=b,C=c),reserve)
+            ref='WA-'+week+'-'+secrets.token_hex(4).upper()
+            p=dict(week=week,lines=lines,reserve=reserve,settings=f'{days} sales days · A {a} / B {b} / C {c} days · Reserve {reserve}',created=now())
+        except Exception as e:
+            flash(str(e) if isinstance(e,ValueError) else 'Check the XLSX workbook and required fields.')
+            return redirect('/plan')
+        query('INSERT INTO plans VALUES(?,?,?,NULL)',ref,session['user'],json.dumps(p))
+        db().commit()
+        return redirect('/plan?id='+ref)
+    rec=query('SELECT * FROM plans WHERE ref=?',request.args.get('id','')).fetchone()
+    p=json.loads(rec['payload']) if rec else None
+    if p and 'export' in request.args:
+        return workbook({'Plan':[columns+['Need','Suggested','Released']]+[r[:12]+[r[12] if rec['released'] else None] for r in p['lines']],
+            'Settings':[['Reference','Monday','Planner','Settings','Reason','Release time','Released by'],[rec['ref'],p['week'],rec['owner'],p['settings'],p.get('reason'),rec['released'],p.get('actor')]]},rec['ref'])
+    return render_template('plan.html',p=p,rec=rec,week=monday(''),plans=query('SELECT ref,owner,released FROM plans ORDER BY ref DESC'),cols=columns)
+
+@app.post('/release')
+def release():
+    f=request.form
+    ref=f['ref']
+    rec=query('SELECT * FROM plans WHERE ref=? AND released IS NULL',ref).fetchone()
+    if not rec:abort(409)
+    p=json.loads(rec['payload'])
+    used={}
+    units=[]
+    stamp=now()
+    actor=session['user']
+    reason=f['reason'].strip()
+    try:
+        for i,r in enumerate(p['lines']):
+            q=int(f[str(i)])
+            k=tuple(r[:2])
+            used[k]=used.get(k,0)+q
+            if not 0<=q<=r[10] or used[k]>max(0,r[4]-p['reserve']) or len(units)+q>10000:
+                raise ValueError('Check need, available stock, reserve and 10,000-unit limit.')
+            if q!=r[11] and not reason:raise ValueError('Explain the adjustment before releasing.')
+            r.append(q)
+            units.extend([(ref,r[2],r[1],r[3],r[0],states[0],stamp,actor,'')]*q)
+        if not units:raise ValueError('No units to release.')
+    except ValueError as e:
+        flash(str(e))
+        return redirect('/plan?id='+ref)
+    p.update(reason=reason,actor=actor)
+    if not query('UPDATE plans SET released=?,payload=? WHERE ref=? AND released IS NULL',stamp,json.dumps(p),ref).rowcount:abort(409)
+    if not query('INSERT INTO batches VALUES(?,?,?) ON CONFLICT(ref) DO NOTHING',ref,p['week'],actor).rowcount:abort(409)
+    sql='INSERT INTO units(ref,branch,model,grade,remarks,status,updated,actor,note) VALUES(?,?,?,?,?,?,?,?,?)'
+    db().cursor().executemany(sql.replace('?','%s') if url else sql,units)
+    db().commit()
+    flash(f'{ref} released · {len(units)} units')
+    return redirect('/weekly?week='+p['week'])
+
+@app.get('/weekly')
+def weekly():
+    start=monday(request.args.get('week'))
+    end=start+timedelta(days=7)
+    sql="""SELECT u.*,b.day,(SELECT MAX(stamp) FROM history h WHERE h.unit=u.id AND h.status='Delivered' AND NOT EXISTS (SELECT 1 FROM history prev WHERE prev.unit=h.unit AND prev.rev=h.rev-1 AND prev.status='Delivered')) delivered
+    FROM units u JOIN batches b ON b.ref=u.ref WHERE b.day>=? AND b.day<?"""
+    args=[str(start),str(end)]
+    if g.user['role']=='branch':
+        sql+=' AND u.branch=?'
+        args.append(g.user['branch'])
+    groups={}
+    for r in query(sql+' ORDER BY branch,model',*args):
+        line=groups.setdefault((r['branch'],r['model']),[0]*5)
+        due=date.fromisoformat(r['day'])+timedelta(days=7)
+        done=r['status']=='Delivered'
+        line[0]+=1
+        line[1]+=done
+        line[2]+=int(bool(done and r['delivered'] and r['delivered'][:10]<=str(due)))
+        line[3]+=not done and now()[:10]>str(due)
+        line[4]+=r['status']=='On hold'
+    labels=['Allocated','Delivered','Within 7 days','Overdue open','On hold']
+    if 'export' in request.args:
+        return workbook({'Results':[['Branch','Model']+labels]+[[*k,*v] for k,v in groups.items()]},'Results-'+str(start))
+    totals=[sum(v[i] for v in groups.values()) for i in range(5)]
+    return render_template('weekly.html',start=start,last=end-timedelta(days=1),groups=groups,labels=labels,totals=totals)
